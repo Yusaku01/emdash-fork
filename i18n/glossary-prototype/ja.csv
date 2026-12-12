@@ -1,0 +1,7 @@
+source,preferred,note
+byline,執筆者,The author credit shown on an article. The account that manages the post has a separate user role.
+bylines,執筆者,Plural of byline. Refers to author credits shown on articles.
+collection,コンテンツタイプ,"A content type defined in the CMS. For a general grouping, choose a translation that fits the context."
+collections,コンテンツタイプ,Plural of collection in the CMS sense.
+taxonomies,分類グループ,Plural of taxonomy. Refers to the groups that contain individual terms.
+taxonomy,分類グループ,A classification system such as categories or tags.
