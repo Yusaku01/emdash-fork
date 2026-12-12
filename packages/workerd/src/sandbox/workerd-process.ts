@@ -43,7 +43,9 @@ export function unrefWorkerd(child: ChildProcess): void {
 /** Signal the whole POSIX process group, including any binary launcher. */
 export function signalWorkerd(child: ChildProcess, signal: NodeJS.Signals): void {
 	if (child.exitCode != null || child.signalCode != null) return;
-	if (process.platform === "win32" || !children.has(child) || child.pid === undefined) {
+	const tracked = children.has(child);
+	if (tracked && child.pid === undefined) return;
+	if (process.platform === "win32" || !tracked || child.pid === undefined) {
 		child.kill(signal);
 		return;
 	}
