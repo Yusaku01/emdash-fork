@@ -2,7 +2,7 @@ import { ChildProcess, spawn } from "node:child_process";
 import type { ChildProcess as ChildProcessType } from "node:child_process";
 import { existsSync as realExistsSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat as fsStat, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { constants as osConstants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execPath } from "node:process";
 
@@ -28,7 +28,11 @@ vi.mock("node:fs", async (importOriginal) => {
 	};
 });
 
-import { signalWorkerd, spawnWorkerd } from "../src/sandbox/workerd-process.js";
+import {
+	killWorkerdChildren,
+	signalWorkerd,
+	spawnWorkerd,
+} from "../src/sandbox/workerd-process.js";
 import { waitForWorkerdReady } from "../src/sandbox/workerd-startup.js";
 
 const posix = process.platform !== "win32";
@@ -323,6 +327,30 @@ describe("workerd process lifecycle", () => {
 			await terminate(child);
 		}
 	});
+
+	it("does not signal a child that never spawned when killing children on exit", () => {
+		const spawnMock = vi.mocked(spawn);
+		const nativeSpawn = childProcess.spawn;
+		if (!nativeSpawn) throw new Error("native spawn is unavailable");
+		const unspawned = new ChildProcess();
+		Object.defineProperty(unspawned, "stdio", { value: [null, null, null, null] });
+		// An unspawned handle has no real pid, so the native kill can hit an arbitrary process.
+		const handle = (unspawned as unknown as { _handle: { kill: (signal: number) => number } })
+			._handle;
+		const nativeKill = vi.spyOn(handle, "kill").mockReturnValue(-osConstants.errno.EPERM);
+		shellOverride.value = false;
+		spawnMock.mockImplementationOnce(() => unspawned);
+		try {
+			expect(spawnWorkerd(execPath, [], {})).toBe(unspawned);
+			expect(() => killWorkerdChildren()).not.toThrow();
+			expect(nativeKill).not.toHaveBeenCalled();
+		} finally {
+			shellOverride.value = undefined;
+			spawnMock.mockImplementation(nativeSpawn);
+			unspawned.emit("close", null, null);
+		}
+	});
+
 	it.skipIf(!posix)("treats executable paths and arguments as literal data", async () => {
 		const directory = await mkdtemp(join(tmpdir(), "emdash-literal-argv-"));
 		const marker = join(directory, "injected");
