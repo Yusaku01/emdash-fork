@@ -14,6 +14,7 @@ import type { ContentBylineInput } from "../../database/repositories/byline.js";
 import { CommentRepository } from "../../database/repositories/comment.js";
 import {
 	ContentRepository,
+	hasDraftWithoutLiveVersion,
 	isSystemOrderField,
 	type ContentRevisionPrecondition,
 } from "../../database/repositories/content.js";
@@ -1042,17 +1043,12 @@ export async function handleContentList(
 
 		// Unpublished entries have no live data to preserve in the list. Keep the
 		// base columns untouched so discarding a draft can still restore them.
-		const unpublishedDrafts = result.items.filter(
-			(item) => item.status !== "published" && item.liveRevisionId === null && item.draftRevisionId,
-		);
-		const draftIds = unpublishedDrafts.flatMap((item) =>
-			item.draftRevisionId ? [item.draftRevisionId] : [],
-		);
+		const unpublishedDrafts = result.items.filter(hasDraftWithoutLiveVersion);
+		const draftIds = unpublishedDrafts.map((item) => item.draftRevisionId);
 		if (draftIds.length > 0) {
 			const revisions = await new RevisionRepository(db).findByIds(collection, draftIds);
 			const byId = new Map(revisions.map((revision) => [revision.id, revision]));
 			for (const item of unpublishedDrafts) {
-				if (!item.draftRevisionId) continue;
 				const revision = byId.get(item.draftRevisionId);
 				if (!revision || revision.entryId !== item.id) continue;
 				const fields = Object.fromEntries(

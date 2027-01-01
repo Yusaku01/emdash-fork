@@ -425,6 +425,12 @@ function serializeValue(value: unknown): unknown {
 	return value;
 }
 
+export function hasDraftWithoutLiveVersion(
+	item: ContentItem,
+): item is ContentItem & { draftRevisionId: string } {
+	return item.status !== "published" && item.liveRevisionId === null && !!item.draftRevisionId;
+}
+
 function writableContentData(data: Record<string, unknown>): Record<string, unknown> {
 	const writable: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(data)) {
@@ -714,8 +720,17 @@ export class ContentRepository {
 			throw new EmDashValidationError("Content item not found");
 		}
 
-		// Prepare the new data
 		const newData = { ...original.data };
+		if (hasDraftWithoutLiveVersion(original)) {
+			const revisions = new RevisionRepository(this.db, this.datetimeContexts);
+			const draft = await revisions.findById(original.draftRevisionId);
+			if (draft?.collection === type && draft.entryId === original.id) {
+				const writable = await this.datetimes.writableFieldSlugs(type);
+				for (const [key, value] of Object.entries(draft.data)) {
+					if (writable.has(key)) newData[key] = value;
+				}
+			}
+		}
 
 		// Append "(Copy)" to title if present
 		if (typeof newData.title === "string") {
