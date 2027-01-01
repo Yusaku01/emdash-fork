@@ -81,6 +81,43 @@ describeEachDialect("content list draft data", (dialect) => {
 		expect((await listItem(created.id)).data.title).toBe("Title A");
 	});
 
+	it.each(["draft", "scheduled"])(
+		"duplicates the latest saved fields of a %s entry",
+		async (status) => {
+			const { id } = ok(
+				await runtime.handleContentCreate("post", {
+					data: { title: "Saturday", summary: "Meet at one" },
+					slug: "saturday",
+				}),
+			).item;
+			ok(
+				await runtime.handleContentUpdate("post", id, {
+					data: { title: "Sunday", summary: "Meet at two" },
+					slug: "sunday",
+				}),
+			);
+
+			if (status === "scheduled") {
+				const future = new Date(Date.now() + 86_400_000).toISOString();
+				ok(await runtime.handleContentSchedule("post", id, future));
+			}
+
+			const copy = ok(await runtime.handleContentDuplicate("post", id)).item;
+			expect(copy.data).toMatchObject({ title: "Sunday (Copy)", summary: "Meet at two" });
+			expect(copy.slug).toBe("sunday-copy");
+		},
+	);
+
+	it("skips fields deleted after the draft was saved", async () => {
+		const { id } = ok(await runtime.handleContentCreate("post", { data: { title: "A" } })).item;
+		ok(await runtime.handleContentUpdate("post", id, { data: { title: "B", summary: "Old" } }));
+		await new SchemaRegistry(db).deleteField("post", "summary");
+
+		const copy = ok(await runtime.handleContentDuplicate("post", id)).item;
+		expect(copy.data.title).toBe("B (Copy)");
+		expect(copy.data).not.toHaveProperty("summary");
+	});
+
 	it("keeps published list data live until publishing, then overlays drafts after unpublish", async () => {
 		const created = ok(
 			await runtime.handleContentCreate("post", {
@@ -91,6 +128,8 @@ describeEachDialect("content list draft data", (dialect) => {
 		ok(await runtime.handleContentPublish("post", created.id));
 		ok(await runtime.handleContentUpdate("post", created.id, { data: { title: "Pending title" } }));
 		expect((await listItem(created.id)).data.title).toBe("Live title");
+		const copy = ok(await runtime.handleContentDuplicate("post", created.id)).item;
+		expect(copy.data.title).toBe("Live title (Copy)");
 
 		ok(await runtime.handleContentPublish("post", created.id));
 		expect((await listItem(created.id)).data.title).toBe("Pending title");
@@ -101,6 +140,8 @@ describeEachDialect("content list draft data", (dialect) => {
 		);
 		ok(await runtime.handleContentUnpublish("post", created.id));
 		expect((await listItem(created.id)).data.title).toBe("Unpublished title");
+		const unpublishedCopy = ok(await runtime.handleContentDuplicate("post", created.id)).item;
+		expect(unpublishedCopy.data.title).toBe("Unpublished title (Copy)");
 	});
 
 	it("does not expose pending edits for published entries created without a live revision", async () => {
@@ -121,6 +162,8 @@ describeEachDialect("content list draft data", (dialect) => {
 		expect(list.items).toHaveLength(1);
 		expect(list.items[0]?.data.title).toBe("Imported live title");
 		expect((await listItem(created.id)).data.title).toBe("Imported live title");
+		const copy = ok(await runtime.handleContentDuplicate("post", created.id)).item;
+		expect(copy.data.title).toBe("Imported live title (Copy)");
 	});
 
 	it("leaves newly created entries without a draft revision unchanged", async () => {
